@@ -1,0 +1,19 @@
+VoxFox para Linux (computadores Intel/AMD de 64 bits)
+
+Instalar:   abra um terminal nesta pasta e rode   sh instalar.sh
+Abrir:      procure "VoxFox" no menu de aplicativos (ou rode ./voxfox)
+
+Atalhos de fábrica (podem ser trocados em Ajustes):
+  segurar Ctrl + Alt            dita enquanto as teclas estão seguradas
+  Ctrl + Alt + Espaço           dita com as mãos livres (repita para terminar)
+  Ctrl + Alt + V                cola o último ditado de novo
+  Esc                           cancela
+
+Na primeira vez, baixe o modelo de voz em Ajustes (gratuito; depois funciona sem internet).
+
+Importante:
+- O atalho global e a colagem automática funcionam na sessão X11 ("Xorg").
+  Na sessão Wayland o sistema não deixa um app ver o teclado dos outros:
+  use o botão "Ditar agora" e cole com Ctrl+V, ou escolha "Xorg" na tela de login.
+- Precisa de uma distribuição recente (Ubuntu 24.04+, Debian 12+, Fedora 38+, Mint 22+...).
+- O som usa o ALSA do sistema (já vem instalado nas distribuições comuns).

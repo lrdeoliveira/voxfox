@@ -1,0 +1,15 @@
+VoxFox para Windows (10 ou 11, 64 bits)
+
+Abrir:   dê dois cliques em "VoxFox.exe" (não precisa instalar).
+         Se o Windows mostrar "O Windows protegeu o computador", clique em
+         "Mais informações" e depois em "Executar assim mesmo": o aviso aparece
+         porque o programa não tem assinatura paga de editor.
+
+Atalhos de fábrica (podem ser trocados em Ajustes):
+  segurar Ctrl + Win            dita enquanto as teclas estão seguradas
+  Ctrl + Win + Espaço           dita com as mãos livres (repita para terminar)
+  Ctrl + Alt + V                cola o último ditado de novo
+  Esc                           cancela
+
+Na primeira vez, baixe o modelo de voz em Ajustes (gratuito; depois funciona sem internet).
+Para abrir junto com o Windows: Win + R, digite  shell:startup  e coloque ali um atalho do programa.

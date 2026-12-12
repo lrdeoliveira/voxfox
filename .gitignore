@@ -1,0 +1,11 @@
+/target/
+/dist/
+/shots/
+/checks/
+*.part
+# Gravação e modelo usados só nos testes locais.
+/testdata/
+.DS_Store
+# Notas de estudo do app original: ficam fora do repositório.
+/MECHANICS.md
+/mechanics.json

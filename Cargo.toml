@@ -1,0 +1,43 @@
+[package]
+name = "voxfox"
+version = "0.2.0"
+edition = "2024"
+description = "Ditado por voz gratuito, direto no computador"
+license = "MIT"
+
+[dependencies]
+arboard = "3.7.0"
+chrono = "0.4.46"
+cpal = "0.18.2"
+dirs = "7.0.0"
+eframe = "0.38"
+png = "0.18.1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+winit = "0.30"
+
+# The speech engine uses the Mac's graphics chip; elsewhere it runs on the processor.
+[target.'cfg(target_os = "macos")'.dependencies]
+whisper-rs = { version = "0.16.0", features = ["metal"] }
+ureq = "3.6.0"
+
+# Elsewhere the download's encryption uses a library that is simple to build
+# for every system from one machine.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+whisper-rs = "0.16.0"
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+# Linux: global keys and paste through the X11 protocol, clipboard on Wayland too.
+[target.'cfg(not(any(target_os = "macos", target_os = "windows")))'.dependencies]
+x11rb = { version = "0.13", features = ["record", "xtest"] }
+arboard = { version = "3.7.0", features = ["wayland-data-control"] }
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
