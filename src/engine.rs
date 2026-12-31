@@ -689,7 +689,9 @@ impl Engine {
                     self.finish();
                 }
             }
-            Phase::Processing => {}
+            Phase::Processing => {
+                self.notify(NoticeKind::Info, "Ainda transcrevendo", "Espere o ditado anterior terminar para começar outro.");
+            }
         }
     }
 

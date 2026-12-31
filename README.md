@@ -43,7 +43,9 @@ Os pacotes prontos de Windows e Linux ficam na página de *Releases* deste repos
 ## Limites conhecidos
 
 - **Linux**: o atalho global e a colagem automática usam o X11. Em sessão Wayland use o botão "Ditar agora" ou entre pela sessão Xorg.
-- **Windows e Linux**: as versões são compiladas a partir do Mac e ainda não foram testadas em um computador real — relatos são bem-vindos.
+- **Windows e Linux**: precisam de um processador com AVX2 (comum desde 2013).
+- **Windows**: usa a placa de vídeo (Vulkan 1.2) quando há uma compatível; sem ela, a transcrição roda no processador e os modelos menores são os mais indicados. Na primeira abertura, a preparação da placa pode levar alguns segundos.
+- **Linux**: o atalho e a colagem ainda não foram testados em um computador real — relatos são bem-vindos.
 - **Linux**: precisa de uma distribuição recente (Ubuntu 24.04+, Debian 12+, Fedora 38+).
 - **Windows**: o programa não tem assinatura de editor, então o SmartScreen pede confirmação na primeira abertura.
 - Fora do macOS o app não lê o texto ao redor do cursor (maiúsculas e espaços são decididos só pelo ditado).

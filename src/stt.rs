@@ -100,6 +100,19 @@ pub fn download_model(dir: &Path, model: &ModelInfo, progress: Arc<DownloadProgr
     Ok(dest)
 }
 
+/// Whether the speech engine found a graphics card. Asks the engine's list of
+/// devices, which is simply empty of cards on a computer without a driver (the
+/// Vulkan-specific calls would end the program there).
+#[cfg(target_os = "windows")]
+fn graphics_card_in_use() -> bool {
+    unsafe extern "C" {
+        fn ggml_backend_dev_by_type(kind: i32) -> *mut std::ffi::c_void;
+    }
+    const CARD: i32 = 1;
+    const BUILT_IN: i32 = 2;
+    unsafe { !ggml_backend_dev_by_type(CARD).is_null() || !ggml_backend_dev_by_type(BUILT_IN).is_null() }
+}
+
 pub struct Engine {
     ctx: WhisperContext,
 }
@@ -114,14 +127,33 @@ pub struct Request<'a> {
 
 impl Engine {
     pub fn load(path: &Path, model_id: &str) -> Result<Self, String> {
+        // The packages for Intel/AMD are built for processors from 2013 on.
+        #[cfg(all(target_arch = "x86_64", not(target_os = "macos")))]
+        if !(is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") && is_x86_feature_detected!("f16c") && is_x86_feature_detected!("bmi2")) {
+            return Err("Este processador não tem as instruções AVX2, necessárias para o reconhecimento de voz.".into());
+        }
         whisper_rs::install_logging_hooks();
         crate::leave_cleanly_at_exit();
         let path_str = path.to_str().ok_or("caminho do modelo inválido")?;
         let ctx = WhisperContext::new_with_params(path_str, WhisperContextParameters::default())
+            // A graphics card without room for the model: use the processor.
+            .or_else(|_| {
+                let mut params = WhisperContextParameters::default();
+                params.use_gpu(false);
+                WhisperContext::new_with_params(path_str, params)
+            })
             .map_err(|e| format!("Não foi possível carregar o modelo de voz: {e}"))?;
         crate::leave_cleanly_at_exit();
         let _ = model_id;
-        Ok(Self { ctx })
+        let engine = Self { ctx };
+        // The first use of a model makes the graphics driver prepare its
+        // programs, which can take many seconds. Doing it here, on a moment of
+        // silence, keeps the first dictation from waiting for it.
+        #[cfg(target_os = "windows")]
+        if graphics_card_in_use() {
+            let _ = engine.transcribe(&Request { samples: &[], language: "pt", prompt: "" });
+        }
+        Ok(engine)
     }
 
     pub fn transcribe(&self, req: &Request) -> Result<String, String> {

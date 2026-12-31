@@ -230,6 +230,12 @@ fn main() {
         }
     }
 
+    // Two copies would both answer the shortcut and type everything twice.
+    #[cfg(target_os = "windows")]
+    if !checking && !sys::claim_single_instance() {
+        quit(0);
+    }
+
     let icon = egui::IconData { rgba: icon::rgba(256), width: 256, height: 256 };
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("VoxFox")

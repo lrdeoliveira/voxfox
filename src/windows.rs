@@ -72,6 +72,14 @@ struct Input {
     payload: InputPayload,
 }
 
+#[repr(C)]
+struct RawInputDevice {
+    usage_page: u16,
+    usage: u16,
+    flags: u32,
+    target: Handle,
+}
+
 type HookProc = unsafe extern "system" fn(i32, usize, isize) -> isize;
 
 #[link(name = "user32")]
@@ -87,6 +95,10 @@ unsafe extern "system" {
     fn GetForegroundWindow() -> Handle;
     fn GetCursorPos(point: *mut Point) -> i32;
     fn GetWindowThreadProcessId(hwnd: Handle, pid: *mut u32) -> u32;
+    fn RegisterRawInputDevices(devices: *const RawInputDevice, count: u32, size: u32) -> i32;
+    fn FindWindowW(class: *const u16, title: *const u16) -> Handle;
+    fn ShowWindow(hwnd: Handle, command: i32) -> i32;
+    fn SetForegroundWindow(hwnd: Handle) -> i32;
 }
 
 #[link(name = "kernel32")]
@@ -94,6 +106,8 @@ unsafe extern "system" {
     fn GetModuleHandleW(name: *const u16) -> Handle;
     fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
     fn CloseHandle(handle: Handle) -> i32;
+    fn CreateMutexW(attributes: *const c_void, owner: i32, name: *const u16) -> Handle;
+    fn GetLastError() -> u32;
     fn QueryFullProcessImageNameW(process: Handle, flags: u32, name: *mut u16, size: *mut u32) -> i32;
 }
 
@@ -108,6 +122,9 @@ const HOOK_FLAG_INJECTED: u32 = 0x10;
 const INPUT_KEYBOARD: u32 = 1;
 const KEYEVENTF_KEYUP: u32 = 0x0002;
 const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+const RIDEV_REMOVE: u32 = 0x1;
+const ERROR_ALREADY_EXISTS: u32 = 183;
+const SW_RESTORE: i32 = 9;
 /// Marks the key presses this app sends itself.
 const OWN_INPUT: usize = 0x5743_5246;
 
@@ -213,12 +230,45 @@ unsafe extern "system" fn hook_callback(code: i32, wparam: usize, lparam: isize)
     unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
 }
 
+/// The window library subscribes to raw keyboard input, and Windows then stops
+/// calling this program's keyboard hook while one of its own windows is in
+/// front. The app does not use raw input, so the subscription is dropped.
+fn release_raw_keyboard() {
+    let keyboard = RawInputDevice { usage_page: 1, usage: 6, flags: RIDEV_REMOVE, target: std::ptr::null_mut() };
+    unsafe {
+        RegisterRawInputDevices(&keyboard, 1, std::mem::size_of::<RawInputDevice>() as u32);
+    }
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Claims the single running copy for this person's session. When another copy
+/// is already open, brings its window forward and returns false.
+pub fn claim_single_instance() -> bool {
+    unsafe {
+        // The handle stays open on purpose: Windows frees it when the app ends.
+        let mutex = CreateMutexW(std::ptr::null(), 0, wide("Local\\VoxFox.SingleInstance").as_ptr());
+        if mutex.is_null() || GetLastError() != ERROR_ALREADY_EXISTS {
+            return true;
+        }
+        let window = FindWindowW(std::ptr::null(), wide("VoxFox").as_ptr());
+        if !window.is_null() {
+            ShowWindow(window, SW_RESTORE);
+            SetForegroundWindow(window);
+        }
+        false
+    }
+}
+
 /// Starts the global key listener on its own thread. Returns immediately;
 /// use [`tap_running`] to know whether Windows allowed it.
 pub fn start_key_tap(tx: Sender<KeyEvent>, swallow: Box<SwallowFn>) {
     if TAP_STATE.set(TapState { tx: Mutex::new(tx), swallow, held: Mutex::new([false; 256]) }).is_err() {
         return;
     }
+    release_raw_keyboard();
     std::thread::Builder::new()
         .name("key-tap".into())
         .spawn(|| loop {
