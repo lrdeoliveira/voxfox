@@ -103,7 +103,9 @@ if want windows; then
   x86_64-w64-mingw32-ar rcs "$VULKAN_SDK/lib/libvulkan-1.a"
   x86_64-w64-mingw32-ar rcs /target/winlibs/libvulkan.a
   x86_64-w64-mingw32-gcc -O2 -Wall -I"$VULKAN_SDK/include" -c /src/packaging/vulkan-loader.c -o /target/winlibs/vulkan-loader.o
-  export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-C target-feature=+crt-static -C link-args=-static -C link-arg=/target/winlibs/vulkan-loader.o -L native=/target/winlibs"
+  # The icon Windows shows for the .exe, on the taskbar and in shortcuts.
+  echo '1 ICON "/src/packaging/voxfox.ico"' | x86_64-w64-mingw32-windres -O coff -o /target/winlibs/icon.o
+  export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-C target-feature=+crt-static -C link-args=-static -C link-arg=/target/winlibs/vulkan-loader.o -C link-arg=/target/winlibs/icon.o -L native=/target/winlibs"
   # Cargo does not notice changes in the speech engine's options.
   cargo clean --release --target x86_64-pc-windows-gnu -p whisper-rs-sys 2>/dev/null || true
   build_windows() { cargo build --release --locked --target x86_64-pc-windows-gnu; }

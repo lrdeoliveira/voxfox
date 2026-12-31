@@ -876,7 +876,7 @@ impl App {
                     }
                     let (rect, _) = ui.allocate_exact_size(Vec2::new(120.0, 30.0), Sense::hover());
                     draw_bars(ui.painter(), rect.center(), self.meter, ui.input(|i| i.time), th::fg(), 22.0, 6.0, false);
-                    ui.ctx().request_repaint();
+                    ui.ctx().request_repaint_after_secs(ANIMATION_SECS);
                 }
                 ui.vertical(|ui| match &notice {
                     Some(n) => {
@@ -1612,7 +1612,7 @@ impl App {
         let expanded = self.handle.shared.lock().unwrap().notice.is_some();
         let (size, pos) = pill_window(&dock, expanded, monitor);
         let builder = egui::ViewportBuilder::default()
-            .with_title("VoxFox — barra de status")
+            .with_title(PILL_TITLE)
             .with_inner_size(size)
             .with_position(pos)
             .with_decorations(false)
@@ -1631,6 +1631,12 @@ impl App {
         });
     }
 }
+
+const PILL_TITLE: &str = "VoxFox — barra de status";
+
+/// Pause between the pictures of a moving part. Without a pause, Windows keeps
+/// serving the same window and the other one stands still until it stops.
+const ANIMATION_SECS: f32 = if cfg!(target_os = "windows") { 0.025 } else { 0.0 };
 
 /// Distance of the bar's docking point from the screen edge, as in the
 /// original (18 at the sides, 23 at the bottom).
@@ -1693,6 +1699,8 @@ fn draw_bars(painter: &egui::Painter, center: Pos2, level: f32, time: f64, color
 }
 
 fn draw_pill(ui: &mut egui::Ui, shared: &Arc<Mutex<engine::Shared>>, store: &Arc<Mutex<store::Store>>, anim: &Arc<Mutex<PillAnim>>) {
+    #[cfg(target_os = "windows")]
+    sys::make_frameless(PILL_TITLE);
     let ctx = ui.ctx().clone();
     let (phase, locked, level, notice) = {
         let sh = shared.lock().unwrap();
@@ -1863,7 +1871,7 @@ fn draw_pill(ui: &mut egui::Ui, shared: &Arc<Mutex<engine::Shared>>, store: &Arc
         painter.galley(Pos2::new(card.left() + 24.0, card.top() + 11.0 + ty), body, Color32::WHITE);
     }
     if phase != Phase::Idle {
-        ctx.request_repaint();
+        ctx.request_repaint_after_secs(ANIMATION_SECS);
     } else if notice.is_some() {
         ctx.request_repaint_after_secs(0.5);
     }

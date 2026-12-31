@@ -5,7 +5,7 @@
 
 pub use crate::keys::*;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Mutex, OnceLock};
 
@@ -80,6 +80,21 @@ struct RawInputDevice {
     target: Handle,
 }
 
+#[repr(C)]
+struct Area {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+#[repr(C)]
+struct StyleChange {
+    old: u32,
+    new: u32,
+}
+
+type WindowProc = unsafe extern "system" fn(Handle, u32, usize, isize) -> isize;
 type HookProc = unsafe extern "system" fn(i32, usize, isize) -> isize;
 
 #[link(name = "user32")]
@@ -99,6 +114,19 @@ unsafe extern "system" {
     fn FindWindowW(class: *const u16, title: *const u16) -> Handle;
     fn ShowWindow(hwnd: Handle, command: i32) -> i32;
     fn SetForegroundWindow(hwnd: Handle) -> i32;
+    fn GetWindowLongPtrW(hwnd: Handle, index: i32) -> isize;
+    fn SetWindowLongPtrW(hwnd: Handle, index: i32, value: isize) -> isize;
+    fn CallWindowProcW(previous: isize, hwnd: Handle, message: u32, wparam: usize, lparam: isize) -> isize;
+    fn SetWindowPos(hwnd: Handle, after: Handle, x: i32, y: i32, width: i32, height: i32, flags: u32) -> i32;
+    fn GetClientRect(hwnd: Handle, area: *mut Area) -> i32;
+    fn GetDC(hwnd: Handle) -> Handle;
+    fn ReleaseDC(hwnd: Handle, dc: Handle) -> i32;
+    fn FillRect(dc: Handle, area: *const Area, brush: Handle) -> i32;
+}
+
+#[link(name = "gdi32")]
+unsafe extern "system" {
+    fn GetStockObject(index: i32) -> Handle;
 }
 
 #[link(name = "kernel32")]
@@ -125,6 +153,18 @@ const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 const RIDEV_REMOVE: u32 = 0x1;
 const ERROR_ALREADY_EXISTS: u32 = 183;
 const SW_RESTORE: i32 = 9;
+const GWL_STYLE: i32 = -16;
+const GWLP_WNDPROC: i32 = -4;
+const WM_ERASEBKGND: u32 = 0x0014;
+const WM_PAINT: u32 = 0x000F;
+const WM_WINDOWPOSCHANGED: u32 = 0x0047;
+const WM_STYLECHANGING: u32 = 0x007C;
+const WM_NCCALCSIZE: u32 = 0x0083;
+const BLACK_BRUSH: i32 = 4;
+/// Title bar, border, system menu, resizing edge and the two size buttons.
+const FRAME_STYLES: u32 = 0x00CF_0000;
+/// Keep size, position, order and activation; only apply the new frame.
+const SWP_FRAME_ONLY: u32 = 0x0037;
 /// Marks the key presses this app sends itself.
 const OWN_INPUT: usize = 0x5743_5246;
 
@@ -237,6 +277,70 @@ fn release_raw_keyboard() {
     let keyboard = RawInputDevice { usage_page: 1, usage: 6, flags: RIDEV_REMOVE, target: std::ptr::null_mut() };
     unsafe {
         RegisterRawInputDevices(&keyboard, 1, std::mem::size_of::<RawInputDevice>() as u32);
+    }
+}
+
+/// The bar window's own message handler, before `frameless_proc`.
+static BAR_PROC: AtomicIsize = AtomicIsize::new(0);
+
+/// Fills the window's old-style surface, which sits behind the drawing. Black
+/// painted this way counts as see-through; left alone, it shows up white.
+unsafe fn clear_surface(hwnd: Handle) {
+    let mut area = Area { left: 0, top: 0, right: 0, bottom: 0 };
+    unsafe {
+        let dc = GetDC(hwnd);
+        if dc.is_null() {
+            return;
+        }
+        GetClientRect(hwnd, &mut area);
+        FillRect(dc, &area, GetStockObject(BLACK_BRUSH));
+        ReleaseDC(hwnd, dc);
+    }
+}
+
+unsafe extern "system" fn frameless_proc(hwnd: Handle, message: u32, wparam: usize, lparam: isize) -> isize {
+    let previous = BAR_PROC.load(Ordering::Acquire);
+    unsafe {
+        match message {
+            // The drawing covers the whole window: no room for a frame.
+            WM_NCCALCSIZE if wparam != 0 => return 0,
+            WM_ERASEBKGND => {
+                clear_surface(hwnd);
+                return 1;
+            }
+            // The window library puts the frame back when it changes the window.
+            WM_STYLECHANGING if wparam as i32 == GWL_STYLE => {
+                let change = lparam as *mut StyleChange;
+                (*change).new &= !FRAME_STYLES;
+            }
+            _ => {}
+        }
+        let result = CallWindowProcW(previous, hwnd, message, wparam, lparam);
+        if message == WM_WINDOWPOSCHANGED || message == WM_PAINT {
+            clear_surface(hwnd);
+        }
+        result
+    }
+}
+
+/// Removes the frame, shadow and white background Windows draws behind the
+/// status bar's window. Call it on the thread that draws that window.
+pub fn make_frameless(title: &str) {
+    if BAR_PROC.load(Ordering::Acquire) != 0 {
+        return;
+    }
+    unsafe {
+        let hwnd = FindWindowW(std::ptr::null(), wide(title).as_ptr());
+        let mut pid = 0u32;
+        if hwnd.is_null() || GetWindowThreadProcessId(hwnd, &mut pid) == 0 || pid != std::process::id() {
+            return;
+        }
+        BAR_PROC.store(GetWindowLongPtrW(hwnd, GWLP_WNDPROC), Ordering::Release);
+        let handler: WindowProc = frameless_proc;
+        SetWindowLongPtrW(hwnd, GWLP_WNDPROC, handler as usize as isize);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, GetWindowLongPtrW(hwnd, GWL_STYLE) & !(FRAME_STYLES as isize));
+        SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, 0, 0, SWP_FRAME_ONLY);
+        clear_surface(hwnd);
     }
 }
 
